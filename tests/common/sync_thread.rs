@@ -30,8 +30,14 @@ impl SyncThread {
                     tokio::select! {
                         _ = &mut shutdown_rx => break,
                         result = client.sync_once(matrix_sdk::config::SyncSettings::default().timeout(Duration::from_secs(2))) => {
-                            if result.is_err() {
-                                break;
+                            if let Err(e) = result {
+                                // Transient sync failures (e.g. matrix-sdk 0.20's
+                                // EventCache(CacheStateAlreadyExists) after Room::forget,
+                                // fixed upstream in matrix-rust-sdk#7511) must not kill the
+                                // loop: keep syncing like a real client would. Tests are
+                                // bounded by wait_for_message's deadline.
+                                eprintln!("[SyncThread] transient sync error, retrying: {e:?}");
+                                tokio::time::sleep(Duration::from_millis(200)).await;
                             }
                         }
                     }
